@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>Gesture Piano - iPad Edition</title>
+
+```
+<!-- 外部程式庫 - MediaPipe -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+<style>
+    * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+        color: #e0e7ff;
+        overflow: hidden;
+        height: 100vh;
+        width: 100vw;
+        position: fixed;
+    }
+
+    .loader {
+        position: fixed;
+        inset: 0;
+        background: linear-gradient(135deg, #0a0e27 0%, #1a1f3a 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 9999;
+        transition: opacity 0.5s;
+    }
+
+    .loader.hide {
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    .loader-content {
+        text-align: center;
+        padding: 40px;
+        max-width: 90%;
+    }
+
+    .piano-icon {
+        font-size: 80px;
+        margin-bottom: 20px;
+        animation: bounce 1s infinite;
+    }
+
+    @keyframes bounce {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-20px); }
+    }
+
+    .loader-title {
+        font-size: 48px;
+        font-weight: 700;
+        background: linear-gradient(135deg, #667eea, #f093fb);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        background-clip: text;
+        margin-bottom: 20px;
+    }
+
+    .loader-status {
+        font-size: 16px;
+        color: #888;
+        margin-bottom: 20px;
+        min-height: 24px;
+    }
+
+    .loader-bar {
+        width: 300px;
+        max-width: 80vw;
+        height: 4px;
+        background: rgba(255,255,255,0.1);
+        border-radius: 2px;
+        overflow: hidden;
+        margin: 0 auto;
+    }
+
+    .loader-progress {
+        height: 100%;
+        background: linear-gradient(90deg, #667eea, #f093fb);
+        width: 0%;
+        transition: width 0.3s;
+    }
+
+    .app {
+        width: 100vw;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .app.hidden {
+        display: none;
+    }
+
+    .toolbar {
+        height: 60px;
+        background: rgba(10,14,39,0.95);
+        backdrop-filter: blur(20px);
+        -webkit-backdrop-filter: blur(20px);
+        border-bottom: 1px solid rgba(255,255,255,0.05);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 20px;
+        flex-shrink: 0;
+    }
+
+    .logo {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 18px;
+        font-weight: 700;
+    }
+
+    .icon {
+        font-size: 28px;
+    }
+
+    .stats {
+        display: flex;
+        gap: 15px;
+        font-size: 13px;
+    }
+
+    .stats b {
+        color: #667eea;
+        font-family: monospace;
+        margin-left: 5px;
+    }
+
+    .main {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+    }
+
+    .canvas-box {
+        flex: 1;
+        position: relative;
+        background: #000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    #video {
+        display: none;
+    }
+
+    canvas {
+        position: absolute;
+        max-width: 95%;
+        max-height: 95%;
+        border-radius: 12px;
+    }
+
+    #canvas1 {
+        z-index: 1;
+        transform: scaleX(-1);
+    }
+
+    #canvas2 {
+        z-index: 2;
+        transform: scaleX(-1);
+        pointer-events: none;
+    }
+
+    .keyboard {
+        display: flex;
+        gap: 3px;
+        height: 70px;
+        padding: 15px;
+        background: rgba(10,14,39,0.95);
+        border-top: 1px solid rgba(255,255,255,0.05);
+        flex-shrink: 0;
+    }
+
+    .key {
+        flex: 1;
+        background: linear-gradient(180deg, #fff 0%, #ddd 100%);
+        border-radius: 0 0 6px 6px;
+        transition: all 0.1s;
+        box-shadow: 0 3px 6px rgba(0,0,0,0.3);
+    }
+
+    .key.active {
+        background: #667eea;
+        transform: scaleY(0.9);
+        box-shadow: 0 0 20px #667eea;
+    }
+
+    .controls {
+        background: rgba(10,14,39,0.95);
+        padding: 15px 20px;
+        border-top: 1px solid rgba(255,255,255,0.05);
+        font-size: 14px;
+        flex-shrink: 0;
+    }
+
+    .controls label {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+
+    input[type="range"] {
+        width: 200px;
+        height: 4px;
+        background: rgba(255,255,255,0.1);
+        border-radius: 2px;
+        outline: none;
+        -webkit-appearance: none;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: #667eea;
+        cursor: pointer;
+    }
+
+    .controls span {
+        min-width: 50px;
+        color: #667eea;
+        font-weight: bold;
+        font-family: monospace;
+    }
+
+    @media (max-width: 768px) {
+        .loader-title {
+            font-size: 36px;
+        }
+        
+        .piano-icon {
+            font-size: 60px;
+        }
+        
+        input[type="range"] {
+            width: 150px;
+        }
+    }
+</style>
+```
+
+</head>
+<body>
+    <!-- 載入畫面 -->
+    <div id="loader" class="loader">
+        <div class="loader-content">
+            <div class="piano-icon">🎹</div>
+            <h1 class="loader-title">Gesture Piano</h1>
+            <p class="loader-status" id="status">正在初始化...</p>
+            <div class="loader-bar">
+                <div class="loader-progress" id="progress"></div>
+            </div>
+        </div>
+    </div>
+
+```
+<!-- 主應用程式 -->
+<div id="app" class="app hidden">
+    <header class="toolbar">
+        <div class="logo">
+            <span class="icon">🎹</span>
+            <span class="text">Gesture Piano</span>
+        </div>
+        <div class="stats">
+            <span>FPS: <b id="fps">0</b></span>
+            <span>音符: <b id="notes">0</b></span>
+        </div>
+    </header>
+
+    <main class="main">
+        <div class="canvas-box">
+            <video id="video" playsinline autoplay muted></video>
+            <canvas id="canvas1"></canvas>
+            <canvas id="canvas2"></canvas>
+        </div>
+
+        <div class="keyboard">
+            <div class="key" data-note="C"></div>
+            <div class="key" data-note="D"></div>
+            <div class="key" data-note="E"></div>
+            <div class="key" data-note="F"></div>
+            <div class="key" data-note="G"></div>
+        </div>
+
+        <div class="controls">
+            <label>
+                音量: <input type="range" id="vol" min="0" max="100" value="50">
+                <span id="volVal">50%</span>
+            </label>
+        </div>
+    </main>
+</div>
+
+<script>
+    console.log('🎹 Gesture Piano - Standalone Edition');
+
+    // 音量控制
+    let vol = 0.5;
+
+    // 音符定義
+    const NOTES = {
+        thumb: { hz: 261.63, color: '#FF6B6B', name: 'C' },
+        index: { hz: 293.66, color: '#4ECDC4', name: 'D' },
+        middle: { hz: 329.63, color: '#45B7D1', name: 'E' },
+        ring: { hz: 349.23, color: '#FFA07A', name: 'F' },
+        pinky: { hz: 392.00, color: '#98D8C8', name: 'G' }
+    };
+
+    // 音頻系統
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const states = {};
+
+    // 播放音符
+    function playSound(hz) {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.frequency.value = hz;
+        gain.gain.setValueAtTime(0, audioCtx.currentTime);
+        gain.gain.linearRampToValueAtTime(vol * 0.3, audioCtx.currentTime + 0.01);
+        osc.start();
+        setTimeout(() => {
+            gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.2);
+            setTimeout(() => osc.stop(), 200);
+        }, 150);
+    }
+
+    // 畫布設定
+    const video = document.getElementById('video');
+    const c1 = document.getElementById('canvas1');
+    const c2 = document.getElementById('canvas2');
+    const ctx1 = c1.getContext('2d');
+    const ctx2 = c2.getContext('2d');
+
+    function resize() {
+        const box = document.querySelector('.canvas-box');
+        if (!box) return;
+        const w = box.clientWidth * 0.95;
+        const h = box.clientHeight * 0.95;
+        c1.width = c2.width = w;
+        c1.height = c2.height = h;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+    window.addEventListener('orientationchange', () => setTimeout(resize, 100));
+
+    // 粒子類別
+    class Dot {
+        constructor(x, y, color) {
+            this.x = x;
+            this.y = y;
+            this.color = color;
+            this.size = Math.random() * 4 + 2;
+            this.vx = (Math.random() - 0.5) * 3;
+            this.vy = -Math.random() * 2 - 1;
+            this.life = 1;
+        }
+        update() {
+            this.x += this.vx;
+            this.y += this.vy;
+            this.vy += 0.08;
+            this.life -= 0.02;
+        }
+        draw() {
+            ctx2.save();
+            ctx2.globalAlpha = this.life;
+            ctx2.fillStyle = this.color;
+            ctx2.beginPath();
+            ctx2.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+            ctx2.fill();
+            ctx2.restore();
+        }
+    }
+
+    const dots = [];
+
+    function updateDots() {
+        ctx2.clearRect(0, 0, c2.width, c2.height);
+        for (let i = dots.length - 1; i >= 0; i--) {
+            dots[i].update();
+            dots[i].draw();
+            if (dots[i].life <= 0) dots.splice(i, 1);
+        }
+    }
+
+    // 手勢檢測
+    function isExtended(hand, tip, base) {
+        const t = hand[tip];
+        const b = hand[base];
+        const p = hand[0];
+        const len = Math.sqrt((t.x - b.x) ** 2 + (t.y - b.y) ** 2);
+        const bLen = Math.sqrt((b.x - p.x) ** 2 + (b.y - p.y) ** 2);
+        return len > bLen * 0.6;
+    }
+
+    // 手部連接線
+    const LINKS = [
+        [0,1],[1,2],[2,3],[3,4],
+        [0,5],[5,6],[6,7],[7,8],
+        [0,9],[9,10],[10,11],[11,12],
+        [0,13],[13,14],[14,15],[15,16],
+        [0,17],[17,18],[18,19],[19,20],
+        [5,9],[9,13],[13,17]
+    ];
+
+    // 渲染結果
+    function onResults(res) {
+        ctx1.clearRect(0, 0, c1.width, c1.height);
+        ctx1.drawImage(res.image, 0, 0, c1.width, c1.height);
+        
+        if (res.multiHandLandmarks) {
+            for (const hand of res.multiHandLandmarks) {
+                // 繪製骨架
+                ctx1.strokeStyle = 'rgba(102,126,234,0.4)';
+                ctx1.lineWidth = 3;
+                for (const [a, b] of LINKS) {
+                    const s = hand[a];
+                    const e = hand[b];
+                    ctx1.beginPath();
+                    ctx1.moveTo(s.x * c1.width, s.y * c1.height);
+                    ctx1.lineTo(e.x * c1.width, e.y * c1.height);
+                    ctx1.stroke();
+                }
+                
+                // 手指檢測
+                const fingers = {
+                    thumb: [4, 2],
+                    index: [8, 6],
+                    middle: [12, 10],
+                    ring: [16, 14],
+                    pinky: [20, 18]
+                };
+                
+                for (const [name, [tip, base]] of Object.entries(fingers)) {
+                    const ext = isExtended(hand, tip, base);
+                    const t = hand[tip];
+                    const note = NOTES[name];
+                    const x = t.x * c1.width;
+                    const y = t.y * c1.height;
+                    
+                    // 繪製指尖
+                    ctx1.beginPath();
+                    ctx1.arc(x, y, ext ? 15 : 10, 0, Math.PI * 2);
+                    ctx1.fillStyle = ext ? note.color : '#fff';
+                    ctx1.fill();
+                    ctx1.strokeStyle = '#fff';
+                    ctx1.lineWidth = 2;
+                    ctx1.stroke();
+                    
+                    // 觸發音符
+                    if (ext && !states[name]) {
+                        playSound(note.hz);
+                        for (let i = 0; i < 4; i++) {
+                            dots.push(new Dot(x, y, note.color));
+                        }
+                        states[name] = true;
+                        const key = document.querySelector(`.key[data-note="${note.name}"]`);
+                        if (key) {
+                            key.classList.add('active');
+                            setTimeout(() => key.classList.remove('active'), 120);
+                        }
+                    } else if (!ext) {
+                        states[name] = false;
+                    }
+                    
+                    // 顯示音符名稱
+                    if (ext) {
+                        ctx1.font = 'bold 18px Arial';
+                        ctx1.fillStyle = note.color;
+                        ctx1.textAlign = 'center';
+                        ctx1.fillText(note.name, x, y - 25);
+                    }
+                }
+            }
+        }
+        
+        updateDots();
+        updateStats();
+    }
+
+    // 統計更新
+    let frames = 0;
+    let lastT = Date.now();
+
+    function updateStats() {
+        frames++;
+        const now = Date.now();
+        if (now - lastT >= 1000) {
+            document.getElementById('fps').textContent = frames;
+            frames = 0;
+            lastT = now;
+        }
+        const active = Object.values(states).filter(Boolean).length;
+        document.getElementById('notes').textContent = active;
+    }
+
+    // UI 控制
+    document.getElementById('vol').addEventListener('input', e => {
+        vol = e.target.value / 100;
+        document.getElementById('volVal').textContent = e.target.value + '%';
+    });
+
+    // 載入狀態
+    function setStatus(msg, prog) {
+        const statusEl = document.getElementById('status');
+        const progressEl = document.getElementById('progress');
+        if (statusEl) statusEl.textContent = msg;
+        if (progressEl) progressEl.style.width = prog + '%';
+    }
+
+    // 初始化
+    async function init() {
+        try {
+            setStatus('正在檢查程式庫...', 10);
+            
+            // 檢查 MediaPipe 是否載入
+            if (typeof Hands === 'undefined' || typeof Camera === 'undefined') {
+                throw new Error('MediaPipe 程式庫載入失敗。請確保網路連線正常。');
+            }
+            
+            setStatus('正在啟動音頻...', 30);
+            await audioCtx.resume();
+            
+            setStatus('正在載入手勢辨識模型...', 50);
+            const hands = new Hands({
+                locateFile: (file) => {
+                    return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+                }
+            });
+            
+            hands.setOptions({
+                maxNumHands: 2,
+                modelComplexity: 1,
+                minDetectionConfidence: 0.7,
+                minTrackingConfidence: 0.7
+            });
+            
+            hands.onResults(onResults);
+            
+            setStatus('正在啟動攝影機...', 70);
+            const cam = new Camera(video, {
+                onFrame: async () => {
+                    await hands.send({ image: video });
+                },
+                width: 1280,
+                height: 720
+            });
+            
+            await cam.start();
+            
+            setStatus('載入完成！', 100);
+            
+            setTimeout(() => {
+                document.getElementById('loader').classList.add('hide');
+                setTimeout(() => {
+                    document.getElementById('loader').style.display = 'none';
+                    document.getElementById('app').classList.remove('hidden');
+                }, 500);
+            }, 800);
+            
+        } catch (err) {
+            console.error('初始化錯誤:', err);
+            setStatus('載入失敗: ' + err.message, 0);
+            
+            // 顯示詳細錯誤訊息
+            const errorMsg = `
+```
+
+初始化失敗
+
+錯誤訊息: ${err.message}
+
+可能的原因:
+
+1. 網路連線問題 - MediaPipe 模型需要從網路下載
+1. 攝影機權限被拒絕 - 請在 Safari 設定中允許攝影機存取
+1. 瀏覽器不支援 - 建議使用最新版 Safari
+
+建議:
+
+- 確保 Wi-Fi 連線穩定
+- 重新整理頁面再試一次
+- 檢查 Safari 設定 → 攝影機權限
+  `.trim();
+  
+  ```
+            alert(errorMsg);
+        }
+    }
+  
+    // 頁面載入後啟動
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else {
+        init();
+    }
+  ```
+  
+    </script>
+
+</body>
+</html>
